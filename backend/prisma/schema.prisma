@@ -1,0 +1,277 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum user_status {
+  active
+  inactive
+  deleted
+  suspended
+}
+
+enum client_type {
+  new
+  recurring
+}
+
+enum availability_status {
+  available
+  unavailable
+}
+
+enum payment_method {
+  cash
+  card
+  transfer
+}
+
+enum payment_status {
+  pending
+  paid
+}
+
+enum appointment_status {
+  pending
+  completed
+  cancelled
+}
+
+enum kardex_movement_type {
+  supplier_purchase
+  direct_sale
+  service_consumption
+  inventory_count_adjustment
+  product_return
+}
+
+model Role {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique @db.VarChar(25)
+  description String?
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id              Int             @id @default(autoincrement())
+  role_id         Int
+  first_name      String          @db.VarChar(25)
+  last_name       String          @db.VarChar(25)
+  email           String          @unique @db.VarChar(50)
+  password        String          @db.VarChar(255)
+  phone           String?         @db.VarChar(20)
+  status          user_status     @default(active)
+  last_login_at   DateTime?
+  created_at      DateTime        @default(now())
+  role            Role            @relation(fields: [role_id], references: [id], onDelete: Restrict)
+  appointments    Appointment[]
+  kardex_entries  Kardex[]
+  physical_counts PhysicalCount[]
+  invoices        Invoice[]
+  commissions     Commission[]
+
+  @@map("users")
+}
+
+model Client {
+  id            Int           @id @default(autoincrement())
+  first_name    String        @db.VarChar(25)
+  last_name     String        @db.VarChar(25)
+  phone         String?       @db.VarChar(20)
+  email         String?       @db.VarChar(50)
+  address       String?
+  client_type   client_type?  @default(new)
+  notes         String?
+  registered_at DateTime?     @default(now())
+  appointments  Appointment[]
+  invoices      Invoice[]
+
+  @@map("clients")
+}
+
+model ServiceCategory {
+  id          Int       @id @default(autoincrement())
+  name        String    @db.VarChar(100)
+  description String?
+  services    Service[]
+
+  @@map("service_categories")
+}
+
+model Service {
+  id                   Int                  @id @default(autoincrement())
+  category_id          Int
+  name                 String               @db.VarChar(50)
+  description          String?
+  duration_minutes     Int
+  price                Decimal              @db.Decimal(10, 2)
+  availability         availability_status? @default(available)
+  category             ServiceCategory      @relation(fields: [category_id], references: [id], onDelete: Restrict)
+  service_kits         ServiceKit[]
+  appointment_services AppointmentService[]
+  invoice_details      InvoiceDetail[]
+
+  @@map("services")
+}
+
+model ServiceKit {
+  id                Int     @id @default(autoincrement())
+  service_id        Int
+  product_id        Int
+  consumed_quantity Decimal @db.Decimal(10, 2)
+  service           Service @relation(fields: [service_id], references: [id], onDelete: Cascade)
+  product           Product @relation(fields: [product_id], references: [id], onDelete: Restrict)
+
+  @@unique([service_id, product_id])
+  @@map("service_kits")
+}
+
+model Appointment {
+  id                   Int                  @id @default(autoincrement())
+  client_id            Int
+  employee_id          Int
+  appointment_datetime DateTime
+  status               appointment_status?  @default(pending)
+  location             String               @db.VarChar(30)
+  home_address         String?
+  notes                String?
+  created_at           DateTime?            @default(now())
+  client               Client               @relation(fields: [client_id], references: [id], onDelete: Restrict)
+  employee             User                 @relation(fields: [employee_id], references: [id], onDelete: Restrict)
+  appointment_services AppointmentService[]
+  invoices             Invoice[]
+
+  @@map("appointments")
+}
+
+model AppointmentService {
+  id             Int         @id @default(autoincrement())
+  appointment_id Int
+  service_id     Int
+  applied_price  Decimal     @db.Decimal(10, 2)
+  appointment    Appointment @relation(fields: [appointment_id], references: [id], onDelete: Cascade)
+  service        Service     @relation(fields: [service_id], references: [id], onDelete: Restrict)
+
+  @@map("appointment_services")
+}
+
+model Supplier {
+  id                Int       @id @default(autoincrement())
+  name              String    @db.VarChar(50)
+  contact_name      String?   @db.VarChar(50)
+  phone             String?   @db.VarChar(20)
+  email             String?   @db.VarChar(50)
+  address           String?
+  lead_time_days    Int       @default(3)
+  safety_stock_days Int       @default(2)
+  products          Product[]
+
+  @@map("suppliers")
+}
+
+model Product {
+  id                Int             @id @default(autoincrement())
+  supplier_id       Int
+  barcode           String          @unique @db.VarChar(50)
+  name              String          @db.VarChar(50)
+  description       String?
+  purchase_unit     String          @default("box") @db.VarChar(20)
+  consumption_unit  String          @default("unit") @db.VarChar(20)
+  conversion_factor Decimal         @default(1) @db.Decimal(10, 2)
+  allows_decimals   Boolean         @default(false)
+  purchase_price    Decimal         @db.Decimal(10, 2)
+  sale_price        Decimal         @db.Decimal(10, 2)
+  supplier          Supplier        @relation(fields: [supplier_id], references: [id], onDelete: Restrict)
+  service_kits      ServiceKit[]
+  kardex_entries    Kardex[]
+  physical_counts   PhysicalCount[]
+  invoice_details   InvoiceDetail[]
+
+  @@map("products")
+}
+
+model Kardex {
+  id                 Int                  @id @default(autoincrement())
+  product_id         Int
+  user_id            Int
+  created_at         DateTime             @default(now())
+  movement_type      kardex_movement_type
+  reference_document String               @db.VarChar(50)
+  quantity           Decimal              @db.Decimal(10, 2)
+  unit_cost          Decimal              @db.Decimal(10, 2)
+  notes              String?
+  product            Product              @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  user               User                 @relation(fields: [user_id], references: [id], onDelete: Restrict)
+
+  @@unique([reference_document, product_id, movement_type], map: "uq_doc_prod_type")
+  @@index([product_id, created_at])
+  @@map("kardex")
+}
+
+model PhysicalCount {
+  id                     Int      @id @default(autoincrement())
+  record_code            String   @unique @db.VarChar(30)
+  product_id             Int
+  user_id                Int
+  snapshot_at            DateTime
+  system_snapshot_stock  Decimal  @db.Decimal(10, 2)
+  physical_counted_stock Decimal  @db.Decimal(10, 2)
+  adjustment_difference  Decimal  @db.Decimal(10, 2)
+  product                Product  @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  user                   User     @relation(fields: [user_id], references: [id], onDelete: Restrict)
+
+  @@map("physical_counts")
+}
+
+model Invoice {
+  id              Int             @id @default(autoincrement())
+  appointment_id  Int?
+  client_id       Int
+  user_id         Int
+  issued_at       DateTime        @default(now())
+  subtotal        Decimal         @db.Decimal(10, 2)
+  tax             Decimal         @db.Decimal(10, 2)
+  total           Decimal         @db.Decimal(10, 2)
+  payment_method  payment_method? @default(card)
+  appointment     Appointment?    @relation(fields: [appointment_id], references: [id], onDelete: Restrict)
+  client          Client          @relation(fields: [client_id], references: [id], onDelete: Restrict)
+  user            User            @relation(fields: [user_id], references: [id], onDelete: Restrict)
+  invoice_details InvoiceDetail[]
+  commissions     Commission[]
+
+  @@map("invoices")
+}
+
+model InvoiceDetail {
+  id         Int      @id @default(autoincrement())
+  invoice_id Int
+  service_id Int?
+  product_id Int?
+  quantity   Decimal  @default(1) @db.Decimal(10, 2)
+  unit_price Decimal  @db.Decimal(10, 2)
+  subtotal   Decimal  @db.Decimal(10, 2)
+  invoice    Invoice  @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+  service    Service? @relation(fields: [service_id], references: [id], onDelete: Restrict)
+  product    Product? @relation(fields: [product_id], references: [id], onDelete: Restrict)
+
+  @@map("invoice_details")
+}
+
+model Commission {
+  id                Int             @id @default(autoincrement())
+  employee_id       Int
+  invoice_id        Int
+  commission_amount Decimal         @db.Decimal(10, 2)
+  created_at        DateTime        @default(now())
+  status            payment_status? @default(pending)
+  employee          User            @relation(fields: [employee_id], references: [id], onDelete: Restrict)
+  invoice           Invoice         @relation(fields: [invoice_id], references: [id], onDelete: Restrict)
+
+  @@map("commissions")
+}

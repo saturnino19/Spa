@@ -16,6 +16,10 @@ const env = {
     password: process.env.DB_PASSWORD || "spa_password",
     database: process.env.DB_NAME || "spa_db",
   },
+  jwt: {
+    secret: process.env.JWT_SECRET || "dev_jwt_secret_change_in_production",
+    expiresIn: process.env.JWT_EXPIRES_IN || "1d",
+  },
 };
 
 module.exports = { env };

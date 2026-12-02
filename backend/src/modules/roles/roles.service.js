@@ -1,25 +1,31 @@
-const { query } = require("../../config/db");
+const { prisma } = require("../../config/db");
 const { AppError } = require("../../utils/AppError");
-const { buildPartialUpdate } = require("../../utils/sql");
+const { pickDefinedFields } = require("../../utils/sql");
+
+const ROLE_SELECT = {
+  id: true,
+  name: true,
+  description: true,
+};
 
 const UPDATABLE_FIELDS = ["name", "description"];
 
 async function listRoles() {
-  const result = await query(
-    'SELECT "id", "name", "description" FROM "roles" ORDER BY "id" ASC'
-  );
-  return result.rows;
+  return prisma.role.findMany({
+    select: ROLE_SELECT,
+    orderBy: { id: "asc" },
+  });
 }
 
 async function getRoleById(id) {
-  const result = await query(
-    'SELECT "id", "name", "description" FROM "roles" WHERE "id" = $1',
-    [id]
-  );
-  if (result.rows.length === 0) {
+  const role = await prisma.role.findUnique({
+    where: { id },
+    select: ROLE_SELECT,
+  });
+  if (!role) {
     throw new AppError(404, `Rol con id ${id} no encontrado.`);
   }
-  return result.rows[0];
+  return role;
 }
 
 async function createRole(input) {
@@ -27,11 +33,13 @@ async function createRole(input) {
     throw new AppError(400, "El campo 'name' es obligatorio.");
   }
 
-  const result = await query(
-    'INSERT INTO "roles" ("name", "description") VALUES ($1, $2) RETURNING "id", "name", "description"',
-    [input.name.trim(), input.description ?? null]
-  );
-  return result.rows[0];
+  return prisma.role.create({
+    data: {
+      name: input.name.trim(),
+      description: input.description ?? null,
+    },
+    select: ROLE_SELECT,
+  });
 }
 
 async function updateRole(id, input) {
@@ -47,27 +55,37 @@ async function updateRole(id, input) {
     name: input?.name !== undefined ? input.name.trim() : undefined,
   };
 
-  const statement = buildPartialUpdate("roles", id, sanitized, UPDATABLE_FIELDS);
-  if (!statement) {
+  const data = pickDefinedFields(sanitized, UPDATABLE_FIELDS);
+  if (!data) {
     throw new AppError(400, "Debes enviar al menos un campo para actualizar.");
   }
 
-  const result = await query(statement.text, statement.values);
-  if (result.rows.length === 0) {
-    throw new AppError(404, `Rol con id ${id} no encontrado.`);
+  try {
+    return await prisma.role.update({
+      where: { id },
+      data,
+      select: ROLE_SELECT,
+    });
+  } catch (err) {
+    if (err?.code === "P2025") {
+      throw new AppError(404, `Rol con id ${id} no encontrado.`);
+    }
+    throw err;
   }
-  return result.rows[0];
 }
 
 async function deleteRole(id) {
-  const result = await query(
-    'DELETE FROM "roles" WHERE "id" = $1 RETURNING "id", "name", "description"',
-    [id]
-  );
-  if (result.rows.length === 0) {
-    throw new AppError(404, `Rol con id ${id} no encontrado.`);
+  try {
+    return await prisma.role.delete({
+      where: { id },
+      select: ROLE_SELECT,
+    });
+  } catch (err) {
+    if (err?.code === "P2025") {
+      throw new AppError(404, `Rol con id ${id} no encontrado.`);
+    }
+    throw err;
   }
-  return result.rows[0];
 }
 
 module.exports = {

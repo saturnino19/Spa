@@ -2,6 +2,7 @@ const cors = require("cors");
 const express = require("express");
 const { checkDatabaseConnection } = require("./config/db");
 const { errorHandler } = require("./middlewares/errorHandler");
+const authRoutes = require("./modules/auth/auth.routes");
 const clientsRoutes = require("./modules/clients/clients.routes");
 const rolesRoutes = require("./modules/roles/roles.routes");
 const { asyncHandler } = require("./utils/asyncHandler");
@@ -17,6 +18,7 @@ app.get("/", (_req, res) => {
     status: "running",
     endpoints: {
       health: "/health",
+      auth: "/api/auth",
       roles: "/api/roles",
       clients: "/api/clients",
     },
@@ -31,6 +33,7 @@ app.get(
   })
 );
 
+app.use("/api/auth", authRoutes);
 app.use("/api/roles", rolesRoutes);
 app.use("/api/clients", clientsRoutes);
 

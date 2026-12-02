@@ -1,11 +1,11 @@
 const app = require("./app");
-const { checkDatabaseConnection, pool } = require("./config/db");
+const { checkDatabaseConnection, prisma } = require("./config/db");
 const { env } = require("./config/env");
 
 async function start() {
   try {
     await checkDatabaseConnection();
-    console.log("PostgreSQL conectado correctamente.");
+    console.log("PostgreSQL conectado correctamente con Prisma.");
   } catch (error) {
     console.warn(
       "Aviso: No se pudo conectar a PostgreSQL al iniciar. Verifica que Docker/PostgreSQL esté corriendo.",
@@ -19,7 +19,7 @@ async function start() {
 
   const shutdown = async () => {
     server.close(async () => {
-      await pool.end();
+      await prisma.$disconnect();
       process.exit(0);
     });
   };

@@ -1,14 +1,16 @@
+const { Prisma } = require("@prisma/client");
 const { AppError } = require("../utils/AppError");
 
-const PG_ERROR_MAP = {
-  "23505": { status: 409, message: "Ya existe un registro con ese valor único." },
-  "23503": { status: 400, message: "Referencia inválida o registro en uso por otra tabla." },
-  "23502": { status: 400, message: "Falta un campo obligatorio." },
-  "22P02": { status: 400, message: "Formato o valor ENUM inválido en la petición." },
+const PRISMA_ERROR_MAP = {
+  P2002: { status: 409, message: "Ya existe un registro con ese valor único." },
+  P2003: { status: 400, message: "Referencia inválida o registro en uso por otra tabla." },
+  P2025: { status: 404, message: "Registro no encontrado." },
+  P2000: { status: 400, message: "Uno de los campos excede la longitud máxima permitida." },
+  P2011: { status: 400, message: "Falta un campo obligatorio." },
 };
 
 /**
- * Global Express error-handling middleware translating AppError and PostgreSQL errors.
+ * Global Express error-handling middleware translating AppError, JWT, JSON, and Prisma errors.
  */
 function errorHandler(err, _req, res, _next) {
   if (err instanceof AppError) {
@@ -16,12 +18,32 @@ function errorHandler(err, _req, res, _next) {
     return;
   }
 
-  if (err?.code && PG_ERROR_MAP[err.code]) {
-    const mapped = PG_ERROR_MAP[err.code];
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    res.status(400).json({ error: "JSON inválido en el cuerpo de la petición." });
+    return;
+  }
+
+  if (err?.name === "TokenExpiredError") {
+    res.status(401).json({ error: "El token ha expirado. Inicia sesión nuevamente." });
+    return;
+  }
+
+  if (err?.name === "JsonWebTokenError" || err?.name === "NotBeforeError") {
+    res.status(401).json({ error: "Token inválido o no autorizado." });
+    return;
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError && PRISMA_ERROR_MAP[err.code]) {
+    const mapped = PRISMA_ERROR_MAP[err.code];
     res.status(mapped.status).json({
       error: mapped.message,
-      detail: err.detail,
+      detail: err.meta,
     });
+    return;
+  }
+
+  if (err instanceof Prisma.PrismaClientValidationError) {
+    res.status(400).json({ error: "Datos o tipos inválidos en la petición." });
     return;
   }
 

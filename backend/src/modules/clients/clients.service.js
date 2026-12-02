@@ -1,6 +1,6 @@
-const { query } = require("../../config/db");
+const { prisma } = require("../../config/db");
 const { AppError } = require("../../utils/AppError");
-const { buildPartialUpdate } = require("../../utils/sql");
+const { pickDefinedFields } = require("../../utils/sql");
 
 const UPDATABLE_FIELDS = [
   "first_name",
@@ -24,16 +24,19 @@ function validateClientType(clientType) {
 }
 
 async function listClients() {
-  const result = await query('SELECT * FROM "clients" ORDER BY "id" ASC');
-  return result.rows;
+  return prisma.client.findMany({
+    orderBy: { id: "asc" },
+  });
 }
 
 async function getClientById(id) {
-  const result = await query('SELECT * FROM "clients" WHERE "id" = $1', [id]);
-  if (result.rows.length === 0) {
+  const client = await prisma.client.findUnique({
+    where: { id },
+  });
+  if (!client) {
     throw new AppError(404, `Cliente con id ${id} no encontrado.`);
   }
-  return result.rows[0];
+  return client;
 }
 
 async function createClient(input) {
@@ -50,21 +53,17 @@ async function createClient(input) {
   }
   validateClientType(input.client_type);
 
-  const result = await query(
-    `INSERT INTO "clients" ("first_name", "last_name", "phone", "email", "address", "client_type", "notes")
-     VALUES ($1, $2, $3, $4, $5, COALESCE($6::client_type, 'new'), $7)
-     RETURNING *`,
-    [
-      input.first_name.trim(),
-      input.last_name.trim(),
-      input.phone ?? null,
-      input.email ?? null,
-      input.address ?? null,
-      input.client_type ?? null,
-      input.notes ?? null,
-    ]
-  );
-  return result.rows[0];
+  return prisma.client.create({
+    data: {
+      first_name: input.first_name.trim(),
+      last_name: input.last_name.trim(),
+      phone: input.phone ?? null,
+      email: input.email ?? null,
+      address: input.address ?? null,
+      client_type: input.client_type ?? "new",
+      notes: input.notes ?? null,
+    },
+  });
 }
 
 async function updateClient(id, input) {
@@ -90,27 +89,35 @@ async function updateClient(id, input) {
       input?.last_name !== undefined ? input.last_name.trim() : undefined,
   };
 
-  const statement = buildPartialUpdate("clients", id, sanitized, UPDATABLE_FIELDS);
-  if (!statement) {
+  const data = pickDefinedFields(sanitized, UPDATABLE_FIELDS);
+  if (!data) {
     throw new AppError(400, "Debes enviar al menos un campo para actualizar.");
   }
 
-  const result = await query(statement.text, statement.values);
-  if (result.rows.length === 0) {
-    throw new AppError(404, `Cliente con id ${id} no encontrado.`);
+  try {
+    return await prisma.client.update({
+      where: { id },
+      data,
+    });
+  } catch (err) {
+    if (err?.code === "P2025") {
+      throw new AppError(404, `Cliente con id ${id} no encontrado.`);
+    }
+    throw err;
   }
-  return result.rows[0];
 }
 
 async function deleteClient(id) {
-  const result = await query(
-    'DELETE FROM "clients" WHERE "id" = $1 RETURNING *',
-    [id]
-  );
-  if (result.rows.length === 0) {
-    throw new AppError(404, `Cliente con id ${id} no encontrado.`);
+  try {
+    return await prisma.client.delete({
+      where: { id },
+    });
+  } catch (err) {
+    if (err?.code === "P2025") {
+      throw new AppError(404, `Cliente con id ${id} no encontrado.`);
+    }
+    throw err;
   }
-  return result.rows[0];
 }
 
 module.exports = {
